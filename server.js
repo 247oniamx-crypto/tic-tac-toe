@@ -1,5 +1,6 @@
 import express from "express";
-import helmet from "helmet";\nimport cors from "cors";
+import helmet from "helmet";
+import cors from "cors";
 import rateLimit from "express-rate-limit";
 import pg from "pg";
 import { Server } from "socket.io";
@@ -24,7 +25,8 @@ const online = new Map();
 
 app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
-app.use(cors({ origin: process.env.ALLOWED_ORIGIN, credentials: true }));\napp.use(express.json({ limit: "32kb" }));
+app.use(cors({ origin: process.env.ALLOWED_ORIGIN, credentials: true }));
+app.use(express.json({ limit: "32kb" }));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 100, standardHeaders: true, legacyHeaders: false }));
 app.use(express.static(__dirname, { index: "index.html" }));
 
@@ -259,6 +261,8 @@ io.on("connection", socket => {
 async function bootstrap() {
   const schema = await readFile(path.join(__dirname, "db", "schema.sql"), "utf8");
   await pool.query(schema);
-  httpServer.listen(PORT, "0.0.0.0", () => process.stdout.write("Little Teddy multiplayer listening on " + PORT + "\n"));
+  httpServer.listen(PORT, "0.0.0.0", () => process.stdout.write("Little Teddy multiplayer listening on " + PORT + "
+"));
 }
-bootstrap().catch(error => { process.stderr.write(String(error) + "\n"); process.exit(1); });
+bootstrap().catch(error => { process.stderr.write(String(error) + "
+"); process.exit(1); });
