@@ -184,7 +184,7 @@ io.on("connection",socket=>{
   if(redis) Promise.all([redis.set("player:"+pid+":presence","online",{EX:90}),redis.set("player:"+pid+":socket",socket.id,{EX:90})]).catch(()=>{});
   socket.join("player:"+pid);
   socket.emit("presence:self",{friendCode:player.friend_code});
-  socket.on("presence:heartbeat",()=>{if(redis)Promise.all([redis.expire("player:"+pid+":presence",90),redis.expire("player:"+pid+":socket",90)]).catch(()=>{});});
+  socket.on("presence:heartbeat",()=>{pool.query("UPDATE player_sessions SET last_seen_at=NOW(),expires_at=NOW()+INTERVAL '24 hours' WHERE player_id=$1",[player.id]).catch(()=>{});if(redis)Promise.all([redis.expire("player:"+pid+":presence",90),redis.expire("player:"+pid+":socket",90)]).catch(()=>{});});
   socket.on("room:watch",async roomId=>{
     const state=await stateOf(roomId);
     if(state?.players.some(p=>String(p.playerId)===pid)){socket.join("room:"+roomId);socket.emit("room:state",state)}
