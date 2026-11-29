@@ -25,6 +25,8 @@ services:
         value: "90"
       - key: ALLOWED_ORIGIN
         value: https://little-teddy-tic-tac-toe.onrender.com
+      - key: ID_SECRET
+        generateValue: true
       - key: DATABASE_URL
         fromDatabase:
           name: little-teddy-db
