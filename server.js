@@ -1,5 +1,6 @@
 import express from "express";
 import helmet from "helmet";
+import cors from "cors";
 import rateLimit from "express-rate-limit";
 import pg from "pg";
 import { Server } from "socket.io";
@@ -15,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const root = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const httpServer = createServer(app);
-const io = new Server(httpServer, { serveClient: true, maxHttpBufferSize: 1e5 });
+const io = new Server(httpServer, { serveClient: true, maxHttpBufferSize: 1e5, cors: { origin: process.env.ALLOWED_ORIGIN || true, credentials: true } });
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false, max: 10 });
 const PORT = Number(process.env.PORT || 3000);
@@ -28,6 +29,7 @@ let redis = null;
 
 app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
+app.use(cors({ origin: process.env.ALLOWED_ORIGIN || true, credentials: true }));
 app.use(express.json({ limit: "16kb" }));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 80, standardHeaders: true, legacyHeaders: false }));
 app.use(express.static(root, { index: "index.html" }));
@@ -130,7 +132,7 @@ app.post("/api/invites",requirePlayer,async(req,res)=>{
   if(!/^\d{5}$/.test(code)||code===req.player.friend_code) return res.status(400).json({error:"Enter a valid 5-digit friend ID"});
   const target=await pool.query("SELECT id,friend_code FROM players WHERE friend_code=$1",[code]);
   if(!target.rowCount) return res.status(404).json({error:"Player not found"});
-  const targetId=String(target.rows[0].id),socketId=online.get(targetId);
+  const targetId=String(target.rows[0].id),socketId=(redis ? await redis.get("player:"+targetId+":socket") : null) || online.get(targetId);
   if(!socketId) return res.status(404).json({error:"This player is not currently online."});
   const roomId=req.body.roomId;
   if(!roomId) return res.status(400).json({error:"Create a room first"});
@@ -179,10 +181,10 @@ io.use(async(socket,next)=>{try{const player=await playerForToken(tokenFrom(sock
 io.on("connection",socket=>{
   const player=socket.data.player,pid=String(player.id);
   online.set(pid,socket.id);
-  if(redis) redis.set("player:"+pid+":presence",socket.id,{EX:90}).catch(()=>{});
+  if(redis) Promise.all([redis.set("player:"+pid+":presence","online",{EX:90}),redis.set("player:"+pid+":socket",socket.id,{EX:90})]).catch(()=>{});
   socket.join("player:"+pid);
   socket.emit("presence:self",{friendCode:player.friend_code});
-  socket.on("presence:heartbeat",()=>{if(redis)redis.expire("player:"+pid+":presence",90).catch(()=>{});});
+  socket.on("presence:heartbeat",()=>{if(redis)Promise.all([redis.expire("player:"+pid+":presence",90),redis.expire("player:"+pid+":socket",90)]).catch(()=>{});});
   socket.on("room:watch",async roomId=>{
     const state=await stateOf(roomId);
     if(state?.players.some(p=>String(p.playerId)===pid)){socket.join("room:"+roomId);socket.emit("room:state",state)}
@@ -219,7 +221,7 @@ io.on("connection",socket=>{
     await pool.query("INSERT INTO host_messages(room_id,player_id,message) VALUES($1,$2,$3)",[roomId,player.id,text]);
     io.to("room:"+roomId).emit("commentary:message",{senderId:player.friend_code,message:text,duration:room.rows[0].beer_side_mode?3000:0,beerSideMode:room.rows[0].beer_side_mode});
   });
-  socket.on("disconnect",()=>{if(online.get(pid)===socket.id)online.delete(pid);if(redis)redis.del("player:"+pid+":presence").catch(()=>{});});
+  socket.on("disconnect",()=>{if(online.get(pid)===socket.id)online.delete(pid);if(redis)Promise.all([redis.del("player:"+pid+":presence"),redis.del("player:"+pid+":socket")]).catch(()=>{});});
 });
 async function start(){
  const schema=await readFile(path.join(root,"db","schema.sql"),"utf8");
