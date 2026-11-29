@@ -12,8 +12,8 @@ services:
     region: singapore
     maxmemoryPolicy: noeviction
     ipAllowList:
-      - source: 0.0.0.0/0
-        description: Allow authenticated TLS connections from Render web instances
+      - source: 10.0.0.0/8
+        description: Restrict external Redis access to Render private-network CIDRs
 
   - type: web
     name: little-teddy-multiplayer
