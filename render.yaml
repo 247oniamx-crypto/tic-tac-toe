@@ -1,11 +1,17 @@
 databases:
-  - name: little-teddy-db
+  - name: little-teddy-multiplayer-db
     plan: free
     region: singapore
-    databaseName: little_teddy
-    user: little_teddy
+    databaseName: little_teddy_multiplayer_db
+    user: little_teddy_multiplayer_db_user
 
 services:
+  - type: keyvalue
+    name: little-teddy-multiplayer-presence
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction
+
   - type: web
     name: little-teddy-multiplayer
     runtime: node
@@ -19,15 +25,22 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: SESSION_TTL_DAYS
+      - key: SESSION_TTL_HOURS
+        value: "24"
+      - key: SESSION_IDLE_MINUTES
         value: "30"
       - key: INVITE_TTL_SECONDS
-        value: "90"
+        value: "60"
       - key: ALLOWED_ORIGIN
         value: https://little-teddy-tic-tac-toe.onrender.com
       - key: ID_SECRET
         generateValue: true
       - key: DATABASE_URL
         fromDatabase:
-          name: little-teddy-db
+          name: little-teddy-multiplayer-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: little-teddy-multiplayer-presence
           property: connectionString
