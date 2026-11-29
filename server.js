@@ -39,9 +39,9 @@ const cookieOptions = { httpOnly: true, secure: process.env.NODE_ENV === "produc
 const tokenFrom = headers => parseCookie(headers.cookie || "")[COOKIE];
 async function playerForToken(token) {
   if (!token) return null;
-  const q = await pool.query("SELECT p.id,p.friend_code,p.display_name FROM player_sessions s JOIN players p ON p.id=s.player_id WHERE s.token_hash=$1 AND s.expires_at>NOW() AND s.last_seen_at>NOW()-INTERVAL '30 minutes'", [sha(token)]);
+  const q = await pool.query("SELECT p.id,p.friend_code,p.display_name FROM player_sessions s JOIN players p ON p.id=s.player_id WHERE s.token_hash=$1 AND s.expires_at>NOW() AND s.created_at>NOW()-INTERVAL '24 hours' AND s.last_seen_at>NOW()-INTERVAL '30 minutes'", [sha(token)]);
   if (!q.rowCount) return null;
-  await pool.query("UPDATE player_sessions SET last_seen_at=NOW(),expires_at=NOW()+INTERVAL '24 hours' WHERE token_hash=$1", [sha(token)]);
+  await pool.query("UPDATE player_sessions SET last_seen_at=NOW(),expires_at=created_at+INTERVAL '24 hours' WHERE token_hash=$1", [sha(token)]);
   await pool.query("UPDATE players SET last_seen_at=NOW() WHERE id=$1", [q.rows[0].id]);
   return q.rows[0];
 }
@@ -184,7 +184,7 @@ io.on("connection",socket=>{
   if(redis) Promise.all([redis.set("player:"+pid+":presence","online",{EX:90}),redis.set("player:"+pid+":socket",socket.id,{EX:90})]).catch(()=>{});
   socket.join("player:"+pid);
   socket.emit("presence:self",{friendCode:player.friend_code});
-  socket.on("presence:heartbeat",()=>{pool.query("UPDATE player_sessions SET last_seen_at=NOW(),expires_at=NOW()+INTERVAL '24 hours' WHERE player_id=$1",[player.id]).catch(()=>{});if(redis)Promise.all([redis.expire("player:"+pid+":presence",90),redis.expire("player:"+pid+":socket",90)]).catch(()=>{});});
+  socket.on("presence:heartbeat",()=>{pool.query("UPDATE player_sessions SET last_seen_at=NOW(),expires_at=created_at+INTERVAL '24 hours' WHERE player_id=$1",[player.id]).catch(()=>{});if(redis)Promise.all([redis.expire("player:"+pid+":presence",90),redis.expire("player:"+pid+":socket",90)]).catch(()=>{});});
   socket.on("room:watch",async roomId=>{
     const state=await stateOf(roomId);
     if(state?.players.some(p=>String(p.playerId)===pid)){socket.join("room:"+roomId);socket.emit("room:state",state)}
