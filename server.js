@@ -68,7 +68,6 @@ async function ensurePlayer(req,res,next) {
         player=created;
       } catch(error) { await client.query("ROLLBACK"); throw error; }
       finally { client.release(); }
-      res.append("Set-Cookie", serializeCookie(COOKIE,token,cookieOptions));
     }
     req.player=player; req.sessionToken=token; next();
   } catch(error) {
