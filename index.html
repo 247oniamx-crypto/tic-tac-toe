@@ -146,7 +146,7 @@ function setBusy(button,busy,label){
   button.disabled=busy;
   button.textContent=busy?label:button.dataset.originalLabel;
 }
-let socketRecoveryPromise=null;
+let socketRecoveryPromise=null,lastSocketRecoveryAt=0;
 function bindOnlineSocket(){
   onlineSocket=window.io(MULTIPLAYER_API,{withCredentials:true,auth:{token:bearerSessionToken},transports:['websocket','polling'],reconnection:true,reconnectionAttempts:Infinity,reconnectionDelay:1000,reconnectionDelayMax:10000});
   onlineSocket.on('connect',()=>{
@@ -176,6 +176,8 @@ function bindOnlineSocket(){
 }
 async function recoverSocketSession(){
   if(socketRecoveryPromise)return socketRecoveryPromise;
+  if(Date.now()-lastSocketRecoveryAt<10000)return;
+  lastSocketRecoveryAt=Date.now();
   socketRecoveryPromise=(async()=>{
     try{
       const me=await rawApi('/api/me');
