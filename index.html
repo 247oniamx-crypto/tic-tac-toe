@@ -104,8 +104,12 @@ const MULTIPLAYER_API='https://little-teddy-multiplayer.onrender.com';
 let connectPromise=null;
 let apiBusy=false;
 function lobbyStatus(message){document.getElementById('lobbyStatus').textContent=message}
+let bearerSessionToken='';
+try{bearerSessionToken=localStorage.getItem('teddy_session_token')||''}catch{}
 async function rawApi(path,options={}){
-  const response=await fetch(MULTIPLAYER_API+path,{...options,credentials:'include',headers:{'Content-Type':'application/json',...(options.headers||{})}});
+  const headers={'Content-Type':'application/json',...(options.headers||{})};
+  if(bearerSessionToken)headers.Authorization='Bearer '+bearerSessionToken;
+  const response=await fetch(MULTIPLAYER_API+path,{...options,credentials:'include',headers});
   const data=await response.json().catch(()=>({}));
   if(!response.ok){const error=new Error(data.error||'Request failed ('+response.status+')');error.status=response.status;throw error}
   return data;
@@ -114,6 +118,10 @@ let sessionResetNotice='';
 function applyRecoveredIdentity(me){
   const previousCode=myOnlinePlayer?.friendCode;
   myOnlinePlayer=me;
+  if(me.sessionToken){
+    bearerSessionToken=me.sessionToken;
+    try{localStorage.setItem('teddy_session_token',bearerSessionToken)}catch{}
+  }
   document.getElementById('myFriendCode').textContent=me.friendCode;
   if(previousCode&&previousCode!==me.friendCode){
     onlineRoom=null;
@@ -140,7 +148,7 @@ function setBusy(button,busy,label){
 }
 let socketRecoveryPromise=null;
 function bindOnlineSocket(){
-  onlineSocket=window.io(MULTIPLAYER_API,{withCredentials:true,transports:['websocket','polling'],reconnection:true,reconnectionAttempts:Infinity,reconnectionDelay:1000,reconnectionDelayMax:10000});
+  onlineSocket=window.io(MULTIPLAYER_API,{withCredentials:true,auth:{token:bearerSessionToken},transports:['websocket','polling'],reconnection:true,reconnectionAttempts:Infinity,reconnectionDelay:1000,reconnectionDelayMax:10000});
   onlineSocket.on('connect',()=>{
     lobbyStatus(sessionResetNotice||('Online · Friend ID '+myOnlinePlayer.friendCode));
     sessionResetNotice='';
