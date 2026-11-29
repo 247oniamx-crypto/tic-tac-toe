@@ -47,9 +47,10 @@ async function playerForToken(token) {
 }
 async function ensurePlayer(req,res,next) {
   try {
-    let player = await playerForToken(tokenFrom(req.headers));
+    let token = tokenFrom(req.headers);
+    let player = await playerForToken(token);
     if (!player) {
-      const token = randomBytes(32).toString("base64url");
+      token = randomBytes(32).toString("base64url");
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
@@ -69,7 +70,7 @@ async function ensurePlayer(req,res,next) {
       finally { client.release(); }
       res.append("Set-Cookie", serializeCookie(COOKIE,token,cookieOptions));
     }
-    req.player=player; next();
+    req.player=player; req.sessionToken=token; next();
   } catch(error) {
     if (error.message==="PLAYER_ID_POOL_FULL") return res.status(503).json({error:"No temporary player IDs are currently available"});
     res.status(500).json({error:"Unable to create player session"});
@@ -111,7 +112,11 @@ function winningLine(board,n,mark) {
   return lines.find(line=>line.every(i=>board[i]===mark))||null;
 }
 app.get("/health",async(_req,res)=>{try{await pool.query("SELECT 1");res.json({ok:true,redis:!!redis})}catch{res.status(503).json({ok:false})}});
-app.get("/api/me",ensurePlayer,(req,res)=>res.json({id:req.player.id,friendCode:req.player.friend_code,displayName:req.player.display_name}));
+app.get("/api/me",ensurePlayer,(req,res)=>{
+  res.append("Set-Cookie",serializeCookie(COOKIE,req.sessionToken,cookieOptions));
+  res.set("Cache-Control","no-store");
+  res.json({id:req.player.id,friendCode:req.player.friend_code,displayName:req.player.display_name});
+});
 app.post("/api/session/refresh",requirePlayer,(req,res)=>{
   const token=tokenFrom(req.headers);
   res.append("Set-Cookie",serializeCookie(COOKIE,token,cookieOptions));
