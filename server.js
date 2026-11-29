@@ -230,7 +230,15 @@ io.on("connection",socket=>{
     await pool.query("INSERT INTO host_messages(room_id,player_id,message) VALUES($1,$2,$3)",[roomId,player.id,text]);
     io.to("room:"+roomId).emit("commentary:message",{senderId:player.friend_code,message:text,duration:room.rows[0].beer_side_mode?3000:0,beerSideMode:room.rows[0].beer_side_mode});
   });
-  socket.on("disconnect",()=>{if(online.get(pid)===socket.id)online.delete(pid);if(redis)Promise.all([redis.del("player:"+pid+":presence"),redis.del("player:"+pid+":socket")]).catch(()=>{});});
+  socket.on("disconnect",async()=>{
+    if(online.get(pid)===socket.id)online.delete(pid);
+    if(redis){
+      try{
+        const activeSocket=await redis.get("player:"+pid+":socket");
+        if(activeSocket===socket.id)await Promise.all([redis.del("player:"+pid+":presence"),redis.del("player:"+pid+":socket")]);
+      }catch(error){process.stderr.write("Presence cleanup: "+error.message+"\\n")}
+    }
+  });
 });
 async function start(){
  const schema=await readFile(path.join(root,"db","schema.sql"),"utf8");
