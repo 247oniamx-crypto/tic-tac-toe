@@ -72,8 +72,8 @@ async function ensureSession(req, res, next) {
       let token;
       try {
         await client.query("BEGIN");
-        player = await allocateFriendCode(client, req.ip, token);
         token = randomBytes(32).toString("base64url");
+        player = await allocateFriendCode(client, req.ip, token);
         await client.query("INSERT INTO player_sessions(token_hash,player_id,expires_at) VALUES($1,$2,NOW()+($3 * INTERVAL '1 day'))", [hash(token), player.id, TTL_DAYS]);
         await client.query("COMMIT");
       } catch (error) { await client.query("ROLLBACK"); throw error; }
