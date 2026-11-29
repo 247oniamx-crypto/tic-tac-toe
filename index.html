@@ -107,7 +107,7 @@ function applyOnlineRoom(state){
   lobbyStatus('Room '+state.room_code+' · '+state.players.length+'/'+state.player_limit+' players');
   onlineSocket.emit('room:watch',state.id);
 }
-document.getElementById('createOnlineRoom').addEventListener('click',async()=>{try{const room=await api('/api/rooms',{method:'POST',body:JSON.stringify({playerLimit:2})});const state=await api('/api/rooms/'+room.roomId);applyOnlineRoom(state)}catch(e){lobbyStatus(e.message)}});
+document.getElementById('createOnlineRoom').addEventListener('click',async()=>{try{const room=await api('/api/rooms',{method:'POST',body:JSON.stringify({playerLimit:Number(document.getElementById('roomPlayerLimit').value)})});const state=await api('/api/rooms/'+room.roomId);applyOnlineRoom(state)}catch(e){lobbyStatus(e.message)}});
 document.getElementById('inviteFriend').addEventListener('click',async()=>{try{if(!onlineRoom)throw new Error('Create a room first');const friendCode=document.getElementById('friendCodeInput').value.trim();await api('/api/invites',{method:'POST',body:JSON.stringify({friendCode,roomId:onlineRoom.id})});lobbyStatus('Invitation sent. It expires in 90 seconds.')}catch(e){lobbyStatus(e.message)}});
 async function respondInvite(accept){if(!pendingInvite)return;try{const result=await api('/api/invites/'+pendingInvite.inviteId+'/respond',{method:'POST',body:JSON.stringify({accept})});document.getElementById('incomingInvite').hidden=true;pendingInvite=null;if(result.room)applyOnlineRoom(result.room);else lobbyStatus(accept?'Invitation accepted':'Invitation declined')}catch(e){lobbyStatus(e.message)}}
 document.getElementById('acceptInvite').addEventListener('click',()=>respondInvite(true));
