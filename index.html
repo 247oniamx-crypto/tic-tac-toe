@@ -56,6 +56,9 @@ body[data-theme="sunset"] .actions .quiet{background:#fffaf5;color:#492d45}
 body[data-theme="sunset"] .cell.win{background:#f3c2b7}
 body[data-theme="sunset"] .bear-card{box-shadow:7px 7px 0 #d9a99e}
 @keyframes beerFlash{0%,100%{transform:scale(1);filter:none}25%,75%{transform:scale(1.05);filter:brightness(1.35)}}.beer-flash{animation:beerFlash .45s ease-in-out 6}@media(prefers-reduced-motion:reduce){.beer-flash{animation:none}}
+[hidden]{display:none!important}
+#friendsLobby .actions button:disabled,#incomingInvite .actions button:disabled{opacity:.55;cursor:wait}
+#lobbyStatus{overflow-wrap:anywhere}
 </style></head><body>
 <main class="app"><section class="panel" aria-label="Tic tac toe game"><p class="eyebrow">A little game, a little company</p><h1>The Little<br>Teddy</h1><p class="sub">A cozy round of tic-tac-toe. Pick a square and make your line.</p>
 <div class="selectors"><div class="field"><label for="mode">Game mode</label><select id="mode"><option value="two">Two players · 3 × 3</option><option value="three">Three players · 4 × 4</option></select></div></div><!-- Updated controls: both selectors stay visible and share the same field styling and height. --><div class="selectors preference-selectors"><div class="field"><label for="experience">Player Experience</label><select id="experience"><option value="real">Real Player</option><option value="bot">Bot</option><option value="friends">Friends</option></select></div><div class="field"><label for="themeChoice">Choose a Theme</label><select id="themeChoice"><option value="main">Main</option><option value="cyberpunk">Cyberpunk</option><option value="pixel-art">Pixel Art</option><option value="sunset">Sunset</option></select></div></div>
@@ -97,43 +100,168 @@ document.getElementById('themeChoice').addEventListener('change',e=>{document.bo
 </script>
 <script>
 const MULTIPLAYER_API='https://little-teddy-multiplayer.onrender.com';
-let apiReady=false;
+let connectPromise=null;
+let apiBusy=false;
 function lobbyStatus(message){document.getElementById('lobbyStatus').textContent=message}
-async function api(path,options={}){const response=await fetch(MULTIPLAYER_API+path,{...options,credentials:'include',headers:{'Content-Type':'application/json',...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Request failed');return data}
+async function rawApi(path,options={}){
+  const response=await fetch(MULTIPLAYER_API+path,{...options,credentials:'include',headers:{'Content-Type':'application/json',...(options.headers||{})}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok){const error=new Error(data.error||'Request failed ('+response.status+')');error.status=response.status;throw error}
+  return data;
+}
+async function api(path,options={},retry=true){
+  try{return await rawApi(path,options)}
+  catch(error){
+    if(error.status===401&&retry&&path!=='/api/me'){
+      await rawApi('/api/me');
+      return api(path,options,false);
+    }
+    throw error;
+  }
+}
+function setBusy(button,busy,label){
+  if(!button.dataset.originalLabel)button.dataset.originalLabel=button.textContent;
+  button.disabled=busy;
+  button.textContent=busy?label:button.dataset.originalLabel;
+}
 async function connectFriends(){
-  try{
-    const me=await api('/api/me');myOnlinePlayer=me;
+  if(connectPromise)return connectPromise;
+  connectPromise=(async()=>{
+    const me=await api('/api/me');
+    myOnlinePlayer=me;
     document.getElementById('myFriendCode').textContent=me.friendCode;
-    if(!window.io){await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=MULTIPLAYER_API+'/socket.io/socket.io.js';script.onload=resolve;script.onerror=reject;document.head.appendChild(script)})}
-    if(!onlineSocket){onlineSocket=io(MULTIPLAYER_API,{withCredentials:true,transports:['websocket','polling']});
-      onlineSocket.on('connect',()=>lobbyStatus('Online · Friend ID '+me.friendCode));
+    if(!window.io){
+      await new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src=MULTIPLAYER_API+'/socket.io/socket.io.js';
+        script.onload=resolve;
+        script.onerror=()=>reject(new Error('Unable to load multiplayer connection library'));
+        document.head.appendChild(script);
+      });
+    }
+    if(!onlineSocket){
+      onlineSocket=window.io(MULTIPLAYER_API,{withCredentials:true,transports:['websocket','polling'],reconnection:true,reconnectionAttempts:Infinity,reconnectionDelay:1000,reconnectionDelayMax:10000});
+      onlineSocket.on('connect',()=>{
+        lobbyStatus('Online · Friend ID '+myOnlinePlayer.friendCode);
+        if(onlineRoom?.id)onlineSocket.emit('room:watch',onlineRoom.id);
+      });
       onlineSocket.on('connect_error',e=>lobbyStatus('Connection error: '+e.message));
-      onlineSocket.on('friend:invite',invite=>{pendingInvite=invite;document.getElementById('incomingInvite').hidden=false;document.getElementById('incomingInviteText').textContent='You want to accept the request?';});
+      onlineSocket.on('disconnect',reason=>{if(reason!=='io client disconnect')lobbyStatus('Reconnecting to friends lobby…')});
+      onlineSocket.on('friend:invite',invite=>{
+        pendingInvite=invite;
+        document.getElementById('friendsLobby').hidden=false;
+        document.getElementById('incomingInvite').hidden=false;
+        document.getElementById('incomingInviteText').textContent='You want to accept the request?';
+      });
       onlineSocket.on('friend:accepted',()=>lobbyStatus('Your friend accepted the invitation.'));
+      onlineSocket.on('friend:declined',()=>lobbyStatus('Your friend declined the invitation.'));
       onlineSocket.on('room:state',state=>applyOnlineRoom(state));
       onlineSocket.on('room:settings',settings=>{document.getElementById('beerSideToggle').textContent='Beer-side: '+(settings.beerSideMode?'ON':'OFF')});
-      onlineSocket.on('commentary:message',msg=>{bearSign.textContent=msg.senderId+': '+msg.message;if(msg.beerSideMode){bearSign.classList.add('beer-flash');setTimeout(()=>bearSign.classList.remove('beer-flash'),3000)}});
+      onlineSocket.on('commentary:message',msg=>{
+        bearSign.textContent=msg.senderId+': '+msg.message;
+        if(msg.beerSideMode){bearSign.classList.add('beer-flash');setTimeout(()=>bearSign.classList.remove('beer-flash'),3000)}
+      });
     }
-  }catch(e){lobbyStatus(e.message+' · Multiplayer service may still be starting.')}
+    return me;
+  })().catch(error=>{connectPromise=null;throw error});
+  return connectPromise;
 }
 function applyOnlineRoom(state){
-  onlineRoom=state;size=state.board_size;mode='friends';board=state.board;players=state.players.map(p=>p.mark);turnIndex=state.turn_index;over=state.status==='finished';
-  boardEl.innerHTML='';boardEl.classList.toggle('three',size===4);boardEl.style.gridTemplateColumns='repeat('+size+',minmax(0,1fr))';boardEl.style.gap=size>4?'4px':'7px';
-  board.forEach((mark,i)=>{const cell=document.createElement('button');cell.type='button';cell.className='cell'+(mark==='O'?' o':'')+(mark&&mark!=='X'&&mark!=='O'?' third':'');cell.textContent=mark||'';cell.disabled=!!mark||over||state.status!=='playing'||String(state.players[state.turn_index]?.playerId)!==String(myOnlinePlayer?.id);cell.style.fontSize=size>4?'clamp(1rem,3vw,2rem)':'';cell.addEventListener('click',()=>play(i));boardEl.appendChild(cell)});
-  const current=state.players[state.turn_index];statusText.textContent=state.status==='waiting'?'Waiting for friends…':state.status==='finished'?(state.winner_player_id?'Game finished':'Draw!'):(current?.playerId===myOnlinePlayer?.id?'Your turn':'Waiting for '+(current?.name||'friend'));
-  turnTag.textContent=state.status.toUpperCase();document.getElementById('ruleHint').textContent=size+' in a row wins · Room '+state.room_code;
-  lobbyStatus('Room '+state.room_code+' · '+state.players.length+'/'+state.player_limit+' players');document.getElementById('roomHostTools').hidden=String(state.host_player_id)!==String(myOnlinePlayer?.id);document.getElementById('beerSideToggle').textContent='Beer-side: '+(state.beer_side_mode?'ON':'OFF');
-  onlineSocket.emit('room:watch',state.id);
+  onlineRoom=state;
+  size=state.board_size;
+  mode='friends';
+  board=state.board;
+  players=state.players.map(p=>p.mark);
+  turnIndex=state.turn_index;
+  over=state.status==='finished';
+  boardEl.innerHTML='';
+  boardEl.classList.toggle('three',size===4);
+  boardEl.style.gridTemplateColumns='repeat('+size+',minmax(0,1fr))';
+  boardEl.style.gap=size>4?'4px':'7px';
+  board.forEach((mark,i)=>{
+    const cell=document.createElement('button');
+    cell.type='button';
+    cell.className='cell'+(mark==='O'?' o':'')+(mark&&mark!=='X'&&mark!=='O'?' third':'');
+    cell.textContent=mark||'';
+    cell.disabled=!!mark||over||state.status!=='playing'||String(state.players[state.turn_index]?.playerId)!==String(myOnlinePlayer?.id);
+    cell.style.fontSize=size>4?'clamp(1rem,3vw,2rem)':'';
+    cell.addEventListener('click',()=>play(i));
+    boardEl.appendChild(cell);
+  });
+  const active=state.players[state.turn_index];
+  statusText.textContent=state.status==='waiting'?'Waiting for friends…':state.status==='finished'?(state.winner_player_id?'Game finished':'Draw!'):(String(active?.playerId)===String(myOnlinePlayer?.id)?'Your turn':'Waiting for '+(active?.name||'friend'));
+  turnTag.textContent=state.status.toUpperCase();
+  document.getElementById('ruleHint').textContent=size+' in a row wins · Room '+state.room_code;
+  lobbyStatus('Room '+state.room_code+' · '+state.players.length+'/'+state.player_limit+' players');
+  document.getElementById('roomHostTools').hidden=String(state.host_player_id)!==String(myOnlinePlayer?.id);
+  document.getElementById('beerSideToggle').textContent='Beer-side: '+(state.beer_side_mode?'ON':'OFF');
+  if(onlineSocket?.connected)onlineSocket.emit('room:watch',state.id);
 }
-document.getElementById('createOnlineRoom').addEventListener('click',async()=>{try{const room=await api('/api/rooms',{method:'POST',body:JSON.stringify({playerLimit:Number(document.getElementById('roomPlayerLimit').value)})});const state=await api('/api/rooms/'+room.roomId);applyOnlineRoom(state)}catch(e){lobbyStatus(e.message)}});
-document.getElementById('inviteFriend').addEventListener('click',async()=>{try{if(!onlineRoom)throw new Error('Create a room first');const friendCode=document.getElementById('friendCodeInput').value.trim();await api('/api/invites',{method:'POST',body:JSON.stringify({friendCode,roomId:onlineRoom.id})});lobbyStatus('Invitation sent. It expires in 90 seconds.')}catch(e){lobbyStatus(e.message)}});
-async function respondInvite(accept){if(!pendingInvite)return;try{const result=await api('/api/invites/'+pendingInvite.inviteId+'/respond',{method:'POST',body:JSON.stringify({accept})});document.getElementById('incomingInvite').hidden=true;pendingInvite=null;if(result.room)applyOnlineRoom(result.room);else lobbyStatus(accept?'Invitation accepted':'Invitation declined')}catch(e){lobbyStatus(e.message)}}
+document.getElementById('createOnlineRoom').addEventListener('click',async()=>{
+  const button=document.getElementById('createOnlineRoom');
+  setBusy(button,true,'Creating…');
+  try{
+    await connectFriends();
+    const room=await api('/api/rooms',{method:'POST',body:JSON.stringify({playerLimit:Number(document.getElementById('roomPlayerLimit').value)})});
+    const state=await api('/api/rooms/'+room.roomId);
+    applyOnlineRoom(state);
+  }catch(error){lobbyStatus('Could not create room: '+error.message)}
+  finally{setBusy(button,false)}
+});
+document.getElementById('inviteFriend').addEventListener('click',async()=>{
+  const button=document.getElementById('inviteFriend');
+  setBusy(button,true,'Sending…');
+  try{
+    await connectFriends();
+    if(!onlineRoom)throw new Error('Create a room first');
+    const friendCode=document.getElementById('friendCodeInput').value.trim();
+    if(!/^\\d{5}$/.test(friendCode))throw new Error('Enter your friend’s 5-digit ID');
+    await api('/api/invites',{method:'POST',body:JSON.stringify({friendCode,roomId:onlineRoom.id})});
+    lobbyStatus('Invitation sent. It expires in 60 seconds.');
+  }catch(error){lobbyStatus('Could not send invitation: '+error.message)}
+  finally{setBusy(button,false)}
+});
+async function respondInvite(accept){
+  if(!pendingInvite)return;
+  const acceptButton=document.getElementById('acceptInvite');
+  const declineButton=document.getElementById('declineInvite');
+  acceptButton.disabled=true;declineButton.disabled=true;
+  try{
+    await connectFriends();
+    const result=await api('/api/invites/'+pendingInvite.inviteId+'/respond',{method:'POST',body:JSON.stringify({accept})});
+    document.getElementById('incomingInvite').hidden=true;
+    pendingInvite=null;
+    if(result.room)applyOnlineRoom(result.room);
+    else lobbyStatus(accept?'Invitation accepted':'Invitation declined');
+  }catch(error){lobbyStatus('Could not respond to invitation: '+error.message)}
+  finally{acceptButton.disabled=false;declineButton.disabled=false}
+}
 document.getElementById('acceptInvite').addEventListener('click',()=>respondInvite(true));
 document.getElementById('declineInvite').addEventListener('click',()=>respondInvite(false));
-setInterval(()=>{if(onlineSocket?.connected)onlineSocket.emit('presence:heartbeat')},25000);
-connectFriends();
-
-document.getElementById('copyFriendCode').addEventListener('click',()=>{const code=document.getElementById('myFriendCode').textContent;if(code&&code!=='Connecting…')navigator.clipboard?.writeText(code).then(()=>lobbyStatus('Friend ID copied'))});
-document.getElementById('sendCommentary').addEventListener('click',()=>{if(!onlineRoom||!onlineSocket)return;const input=document.getElementById('hostCommentary');onlineSocket.emit('commentary:send',{roomId:onlineRoom.id,message:input.value});input.value=''});
-document.getElementById('beerSideToggle').addEventListener('click',async()=>{if(!onlineRoom)return;try{const enabled=document.getElementById('beerSideToggle').textContent.endsWith('OFF');const result=await api('/api/rooms/'+onlineRoom.id+'/beer-side',{method:'POST',body:JSON.stringify({enabled})});document.getElementById('beerSideToggle').textContent='Beer-side: '+(result.beerSideMode?'ON':'OFF')}catch(e){lobbyStatus(e.message)}});
+document.getElementById('copyFriendCode').addEventListener('click',async()=>{
+  const code=document.getElementById('myFriendCode').textContent;
+  if(!/^\\d{5}$/.test(code))return;
+  try{await navigator.clipboard.writeText(code);lobbyStatus('Friend ID copied')}
+  catch{lobbyStatus('Your Friend ID is '+code)}
+});
+document.getElementById('sendCommentary').addEventListener('click',()=>{
+  if(!onlineRoom||!onlineSocket?.connected)return lobbyStatus('Connect to a room before sending commentary');
+  const input=document.getElementById('hostCommentary');
+  if(!input.value.trim())return;
+  onlineSocket.emit('commentary:send',{roomId:onlineRoom.id,message:input.value.trim()});
+  input.value='';
+});
+document.getElementById('beerSideToggle').addEventListener('click',async()=>{
+  if(!onlineRoom)return;
+  try{
+    const enabled=document.getElementById('beerSideToggle').textContent.endsWith('OFF');
+    const result=await api('/api/rooms/'+onlineRoom.id+'/beer-side',{method:'POST',body:JSON.stringify({enabled})});
+    document.getElementById('beerSideToggle').textContent='Beer-side: '+(result.beerSideMode?'ON':'OFF');
+  }catch(error){lobbyStatus(error.message)}
+});
+setInterval(()=>{
+  if(onlineSocket?.connected)onlineSocket.emit('presence:heartbeat');
+  api('/api/session/refresh').catch(()=>{});
+},10*60*1000);
+connectFriends().catch(error=>lobbyStatus('Friends service unavailable: '+error.message));
 </script></body></html>
