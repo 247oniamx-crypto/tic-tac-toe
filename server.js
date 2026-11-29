@@ -35,7 +35,11 @@ app.use(express.static(root, { index: "index.html" }));
 
 const sha = value => createHash("sha256").update(value).digest("hex");
 const cookieOptions = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600 };
-const tokenFrom = headers => parseCookie(headers.cookie || "")[COOKIE];
+const tokenFrom = (headers, bearerToken) => {
+  const authorization = headers?.authorization || headers?.Authorization || "";
+  const bearer = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  return bearerToken || bearer || parseCookie(headers?.cookie || "")[COOKIE];
+};
 async function playerForToken(token) {
   if (!token) return null;
   const q = await pool.query("SELECT p.id,p.friend_code,p.display_name FROM player_sessions s JOIN players p ON p.id=s.player_id WHERE s.token_hash=$1 AND s.expires_at>NOW()", [sha(token)]);
@@ -113,7 +117,7 @@ app.get("/health",async(_req,res)=>{try{await pool.query("SELECT 1");res.json({o
 app.get("/api/me",ensurePlayer,(req,res)=>{
   res.append("Set-Cookie",serializeCookie(COOKIE,req.sessionToken,cookieOptions));
   res.set("Cache-Control","no-store");
-  res.json({id:req.player.id,friendCode:req.player.friend_code,displayName:req.player.display_name});
+  res.json({id:req.player.id,friendCode:req.player.friend_code,displayName:req.player.display_name,sessionToken:req.sessionToken});
 });
 app.post("/api/session/refresh",requirePlayer,(req,res)=>{
   const token=tokenFrom(req.headers);
@@ -185,7 +189,7 @@ app.post("/api/rooms/:id/beer-side",requirePlayer,async(req,res)=>{
   io.to("room:"+req.params.id).emit("room:settings",{beerSideMode:enabled});
   res.json({beerSideMode:enabled});
 });
-io.use(async(socket,next)=>{try{const player=await playerForToken(tokenFrom(socket.handshake.headers));if(!player)return next(new Error("Session required"));socket.data.player=player;next()}catch{next(new Error("Authentication failed"))}});
+io.use(async(socket,next)=>{try{const player=await playerForToken(tokenFrom(socket.handshake.headers,socket.handshake.auth?.token));if(!player)return next(new Error("Session required"));socket.data.player=player;next()}catch{next(new Error("Authentication failed"))}});
 io.on("connection",socket=>{
   const player=socket.data.player,pid=String(player.id);
   online.set(pid,socket.id);
