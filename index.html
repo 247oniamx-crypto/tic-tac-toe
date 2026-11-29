@@ -96,7 +96,7 @@ function changeExperience(){experience=document.getElementById('experience').val
 document.getElementById('themeChoice').addEventListener('change',e=>{document.body.dataset.theme=e.target.value});document.getElementById('experience').addEventListener('change',changeExperience);modeEl.addEventListener('change',changeMode);document.getElementById('restart').addEventListener('click',newRound);document.getElementById('reset').addEventListener('click',()=>{scores={X:0,O:0,T:0,D:0};newRound()});newRound();
 </script>
 <script>
-const MULTIPLAYER_API='';
+const MULTIPLAYER_API='https://little-teddy-multiplayer.onrender.com';
 let apiReady=false;
 function lobbyStatus(message){document.getElementById('lobbyStatus').textContent=message}
 async function api(path,options={}){const response=await fetch(MULTIPLAYER_API+path,{...options,credentials:'include',headers:{'Content-Type':'application/json',...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Request failed');return data}
