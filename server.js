@@ -5,7 +5,7 @@ import rateLimit from "express-rate-limit";
 import pg from "pg";
 import { Server } from "socket.io";
 import { createServer } from "node:http";
-import { randomBytes, createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, createHash, createHmac, randomInt, randomUUID } from "node:crypto";
 import { parse as parseCookie, serialize as serializeCookie } from "cookie";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -172,7 +172,7 @@ async function joinRoom(roomId, playerId) {
       const count = await client.query("SELECT COUNT(*)::int AS n FROM room_players WHERE room_id=$1", [roomId]);
       if (count.rows[0].n >= room.rows[0].player_limit) { await client.query("ROLLBACK"); return { ok: false, error: "Room is full" }; }
       const seat = count.rows[0].n;
-      const marks = ["X","O","△","□","◇","☆","+"];
+      const marks = ["X","O","△","□","◇","☆","+","●"];
       await client.query("INSERT INTO room_players(room_id,player_id,seat_index,mark) VALUES($1,$2,$3,$4)", [roomId, playerId, seat, marks[seat]]);
       if (seat + 1 === room.rows[0].player_limit) await client.query("UPDATE game_rooms SET status='playing',updated_at=NOW() WHERE id=$1", [roomId]);
     }
