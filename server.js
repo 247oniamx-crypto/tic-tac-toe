@@ -29,7 +29,7 @@ app.use("/api", rateLimit({ windowMs: 60_000, limit: 100, standardHeaders: true,
 app.use(express.static(__dirname, { index: "index.html" }));
 
 const hash = value => createHash("sha256").update(value).digest("hex");
-const sessionCookie = token => serializeCookie(COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: TTL_DAYS * 86400 });
+const sessionCookie = token => serializeCookie(COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: process.env.NODE_ENV === "production" ? "none" : "lax", path: "/", maxAge: TTL_DAYS * 86400 });
 const getToken = req => parseCookie(req.headers.cookie || "")[COOKIE];
 async function playerForToken(token) {
   if (!token) return null;
