@@ -50,16 +50,17 @@ async function requirePlayer(req, res, next) {
     next();
   } catch { res.status(500).json({ error: "Database error" }); }
 }
-async function allocateFriendCode(client) {
+async function allocateFriendCode(client, ipAddress, sessionToken) {
   for (let attempt = 0; attempt < 30; attempt++) {
-    const code = String(randomInt(0, 100000)).padStart(5, "0");
-    try {
-      const result = await client.query(
-        "INSERT INTO players(friend_code) VALUES($1) ON CONFLICT(friend_code) DO NOTHING RETURNING id, friend_code, display_name",
-        [code]
-      );
-      if (result.rowCount) return result.rows[0];
-    } catch (error) { throw error; }
+    const digest = createHmac("sha256", process.env.ID_SECRET || "local-development-only")
+      .update(String(ipAddress) + "|" + sessionToken + "|" + attempt)
+      .digest("hex");
+    const code = String(parseInt(digest.slice(0, 12), 16) % 100000).padStart(5, "0");
+    const result = await client.query(
+      "INSERT INTO players(friend_code) VALUES($1) ON CONFLICT(friend_code) DO NOTHING RETURNING id, friend_code, display_name",
+      [code]
+    );
+    if (result.rowCount) return result.rows[0];
   }
   throw new Error("Unable to allocate friend code");
 }
@@ -71,7 +72,7 @@ async function ensureSession(req, res, next) {
       let token;
       try {
         await client.query("BEGIN");
-        player = await allocateFriendCode(client);
+        player = await allocateFriendCode(client, req.ip, token);
         token = randomBytes(32).toString("base64url");
         await client.query("INSERT INTO player_sessions(token_hash,player_id,expires_at) VALUES($1,$2,NOW()+($3 * INTERVAL '1 day'))", [hash(token), player.id, TTL_DAYS]);
         await client.query("COMMIT");
