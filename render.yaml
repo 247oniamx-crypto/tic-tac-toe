@@ -12,7 +12,7 @@ services:
     plan: starter
     region: singapore
     branch: main
-    buildCommand: npm ci
+    buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /health
     autoDeploy: true
