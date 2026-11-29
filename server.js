@@ -21,8 +21,7 @@ const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false, max: 10 });
 const PORT = Number(process.env.PORT || 3000);
 const COOKIE = "teddy_session";
-const SESSION_HOURS = 24;
-const IDLE_MINUTES = 30;
+const SESSION_HOURS = 24 * 7;
 const INVITE_SECONDS = 60;
 const online = new Map();
 let redis = null;
@@ -41,7 +40,7 @@ async function playerForToken(token) {
   if (!token) return null;
   const q = await pool.query("SELECT p.id,p.friend_code,p.display_name FROM player_sessions s JOIN players p ON p.id=s.player_id WHERE s.token_hash=$1 AND s.expires_at>NOW()", [sha(token)]);
   if (!q.rowCount) return null;
-  await pool.query("UPDATE player_sessions SET last_seen_at=NOW(),expires_at=NOW()+INTERVAL '24 hours' WHERE token_hash=$1", [sha(token)]);
+  await pool.query("UPDATE player_sessions SET last_seen_at=NOW(),expires_at=NOW()+INTERVAL '7 days' WHERE token_hash=$1", [sha(token)]);
   await pool.query("UPDATE players SET last_seen_at=NOW() WHERE id=$1", [q.rows[0].id]);
   return q.rows[0];
 }
@@ -63,7 +62,7 @@ async function ensurePlayer(req,res,next) {
           if (insert.rowCount) { created=insert.rows[0]; break; }
         }
         if (!created) throw new Error("PLAYER_ID_POOL_FULL");
-        await client.query("INSERT INTO player_sessions(token_hash,player_id,expires_at,last_seen_at) VALUES($1,$2,NOW()+INTERVAL '24 hours',NOW())", [sha(token),created.id]);
+        await client.query("INSERT INTO player_sessions(token_hash,player_id,expires_at,last_seen_at) VALUES($1,$2,NOW()+INTERVAL '7 days',NOW())", [sha(token),created.id]);
         await client.query("COMMIT");
         player=created;
       } catch(error) { await client.query("ROLLBACK"); throw error; }
@@ -193,7 +192,7 @@ io.on("connection",socket=>{
   if(redis) Promise.all([redis.set("player:"+pid+":presence","online",{EX:300}),redis.set("player:"+pid+":socket",socket.id,{EX:300})]).catch(()=>{});
   socket.join("player:"+pid);
   socket.emit("presence:self",{friendCode:player.friend_code});
-  socket.on("presence:heartbeat",()=>{pool.query("UPDATE player_sessions SET last_seen_at=NOW(),expires_at=NOW()+INTERVAL '24 hours' WHERE player_id=$1",[player.id]).catch(()=>{});if(redis)Promise.all([redis.expire("player:"+pid+":presence",300),redis.expire("player:"+pid+":socket",300)]).catch(()=>{});});
+  socket.on("presence:heartbeat",()=>{pool.query("UPDATE player_sessions SET last_seen_at=NOW(),expires_at=NOW()+INTERVAL '7 days' WHERE player_id=$1",[player.id]).catch(()=>{});if(redis)Promise.all([redis.expire("player:"+pid+":presence",300),redis.expire("player:"+pid+":socket",300)]).catch(()=>{});});
   socket.on("room:watch",async roomId=>{
     const state=await stateOf(roomId);
     if(state?.players.some(p=>String(p.playerId)===pid)){socket.join("room:"+roomId);socket.emit("room:state",state)}
