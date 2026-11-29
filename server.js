@@ -1,5 +1,5 @@
 import express from "express";
-import helmet from "helmet";
+import helmet from "helmet";\nimport cors from "cors";
 import rateLimit from "express-rate-limit";
 import pg from "pg";
 import { Server } from "socket.io";
@@ -24,7 +24,7 @@ const online = new Map();
 
 app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
-app.use(express.json({ limit: "32kb" }));
+app.use(cors({ origin: process.env.ALLOWED_ORIGIN, credentials: true }));\napp.use(express.json({ limit: "32kb" }));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 100, standardHeaders: true, legacyHeaders: false }));
 app.use(express.static(__dirname, { index: "index.html" }));
 
