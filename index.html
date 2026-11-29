@@ -110,11 +110,24 @@ async function rawApi(path,options={}){
   if(!response.ok){const error=new Error(data.error||'Request failed ('+response.status+')');error.status=response.status;throw error}
   return data;
 }
+let sessionResetNotice='';
+function applyRecoveredIdentity(me){
+  const previousCode=myOnlinePlayer?.friendCode;
+  myOnlinePlayer=me;
+  document.getElementById('myFriendCode').textContent=me.friendCode;
+  if(previousCode&&previousCode!==me.friendCode){
+    onlineRoom=null;
+    pendingInvite=null;
+    document.getElementById('incomingInvite').hidden=true;
+    sessionResetNotice='Session restored. Your Friend ID changed to '+me.friendCode+'. Create a new room and invite your friend again.';
+  }
+}
 async function api(path,options={},retry=true){
   try{return await rawApi(path,options)}
   catch(error){
     if(error.status===401&&retry&&path!=='/api/me'){
-      await rawApi('/api/me');
+      const me=await rawApi('/api/me');
+      applyRecoveredIdentity(me);
       return api(path,options,false);
     }
     throw error;
@@ -125,12 +138,53 @@ function setBusy(button,busy,label){
   button.disabled=busy;
   button.textContent=busy?label:button.dataset.originalLabel;
 }
+let socketRecoveryPromise=null;
+function bindOnlineSocket(){
+  onlineSocket=window.io(MULTIPLAYER_API,{withCredentials:true,transports:['websocket','polling'],reconnection:true,reconnectionAttempts:Infinity,reconnectionDelay:1000,reconnectionDelayMax:10000});
+  onlineSocket.on('connect',()=>{
+    lobbyStatus(sessionResetNotice||('Online · Friend ID '+myOnlinePlayer.friendCode));
+    sessionResetNotice='';
+    if(onlineRoom?.id)onlineSocket.emit('room:watch',onlineRoom.id);
+  });
+  onlineSocket.on('connect_error',error=>{
+    lobbyStatus('Connection error: '+error.message);
+    if(/session required|authentication failed/i.test(error.message))recoverSocketSession();
+  });
+  onlineSocket.on('disconnect',reason=>{if(reason!=='io client disconnect')lobbyStatus('Reconnecting to friends lobby…')});
+  onlineSocket.on('friend:invite',invite=>{
+    pendingInvite=invite;
+    document.getElementById('friendsLobby').hidden=false;
+    document.getElementById('incomingInvite').hidden=false;
+    document.getElementById('incomingInviteText').textContent='You want to accept the request?';
+  });
+  onlineSocket.on('friend:accepted',()=>lobbyStatus('Your friend accepted the invitation.'));
+  onlineSocket.on('friend:declined',()=>lobbyStatus('Your friend declined the invitation.'));
+  onlineSocket.on('room:state',state=>applyOnlineRoom(state));
+  onlineSocket.on('room:settings',settings=>{document.getElementById('beerSideToggle').textContent='Beer-side: '+(settings.beerSideMode?'ON':'OFF')});
+  onlineSocket.on('commentary:message',msg=>{
+    bearSign.textContent=msg.senderId+': '+msg.message;
+    if(msg.beerSideMode){bearSign.classList.add('beer-flash');setTimeout(()=>bearSign.classList.remove('beer-flash'),3000)}
+  });
+}
+async function recoverSocketSession(){
+  if(socketRecoveryPromise)return socketRecoveryPromise;
+  socketRecoveryPromise=(async()=>{
+    try{
+      const me=await rawApi('/api/me');
+      applyRecoveredIdentity(me);
+      if(onlineSocket){onlineSocket.removeAllListeners();onlineSocket.disconnect();onlineSocket=null}
+      bindOnlineSocket();
+      lobbyStatus(sessionResetNotice||'Session restored. Reconnecting…');
+    }catch(error){lobbyStatus('Session recovery failed: '+error.message)}
+    finally{socketRecoveryPromise=null}
+  })();
+  return socketRecoveryPromise;
+}
 async function connectFriends(){
   if(connectPromise)return connectPromise;
   connectPromise=(async()=>{
     const me=await api('/api/me');
-    myOnlinePlayer=me;
-    document.getElementById('myFriendCode').textContent=me.friendCode;
+    applyRecoveredIdentity(me);
     if(!window.io){
       await new Promise((resolve,reject)=>{
         const script=document.createElement('script');
@@ -140,29 +194,7 @@ async function connectFriends(){
         document.head.appendChild(script);
       });
     }
-    if(!onlineSocket){
-      onlineSocket=window.io(MULTIPLAYER_API,{withCredentials:true,transports:['websocket','polling'],reconnection:true,reconnectionAttempts:Infinity,reconnectionDelay:1000,reconnectionDelayMax:10000});
-      onlineSocket.on('connect',()=>{
-        lobbyStatus('Online · Friend ID '+myOnlinePlayer.friendCode);
-        if(onlineRoom?.id)onlineSocket.emit('room:watch',onlineRoom.id);
-      });
-      onlineSocket.on('connect_error',e=>lobbyStatus('Connection error: '+e.message));
-      onlineSocket.on('disconnect',reason=>{if(reason!=='io client disconnect')lobbyStatus('Reconnecting to friends lobby…')});
-      onlineSocket.on('friend:invite',invite=>{
-        pendingInvite=invite;
-        document.getElementById('friendsLobby').hidden=false;
-        document.getElementById('incomingInvite').hidden=false;
-        document.getElementById('incomingInviteText').textContent='You want to accept the request?';
-      });
-      onlineSocket.on('friend:accepted',()=>lobbyStatus('Your friend accepted the invitation.'));
-      onlineSocket.on('friend:declined',()=>lobbyStatus('Your friend declined the invitation.'));
-      onlineSocket.on('room:state',state=>applyOnlineRoom(state));
-      onlineSocket.on('room:settings',settings=>{document.getElementById('beerSideToggle').textContent='Beer-side: '+(settings.beerSideMode?'ON':'OFF')});
-      onlineSocket.on('commentary:message',msg=>{
-        bearSign.textContent=msg.senderId+': '+msg.message;
-        if(msg.beerSideMode){bearSign.classList.add('beer-flash');setTimeout(()=>bearSign.classList.remove('beer-flash'),3000)}
-      });
-    }
+    if(!onlineSocket)bindOnlineSocket();
     return me;
   })().catch(error=>{connectPromise=null;throw error});
   return connectPromise;
