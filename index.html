@@ -130,6 +130,7 @@ document.getElementById('inviteFriend').addEventListener('click',async()=>{try{i
 async function respondInvite(accept){if(!pendingInvite)return;try{const result=await api('/api/invites/'+pendingInvite.inviteId+'/respond',{method:'POST',body:JSON.stringify({accept})});document.getElementById('incomingInvite').hidden=true;pendingInvite=null;if(result.room)applyOnlineRoom(result.room);else lobbyStatus(accept?'Invitation accepted':'Invitation declined')}catch(e){lobbyStatus(e.message)}}
 document.getElementById('acceptInvite').addEventListener('click',()=>respondInvite(true));
 document.getElementById('declineInvite').addEventListener('click',()=>respondInvite(false));
+setInterval(()=>{if(onlineSocket?.connected)onlineSocket.emit('presence:heartbeat')},25000);
 connectFriends();
 
 document.getElementById('copyFriendCode').addEventListener('click',()=>{const code=document.getElementById('myFriendCode').textContent;if(code&&code!=='Connecting…')navigator.clipboard?.writeText(code).then(()=>lobbyStatus('Friend ID copied'))});
