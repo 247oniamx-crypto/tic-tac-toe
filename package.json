@@ -1,22 +1,19 @@
 {
   "name": "little-teddy-multiplayer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js"
-  },
-  "engines": {
-    "node": ">=20"
-  },
-  "dependencies": {
-    "cookie": "^1.0.2",
-    "express": "^5.1.0",
-    "express-rate-limit": "^7.5.0",
-    "helmet": "^8.1.0",
-    "pg": "^8.16.3",
-    "socket.io": "^4.8.1",
-    "cors": "^2.8.5"
+  "scripts": {"start":"node server.js","dev":"node --watch server.js","test":"node --test"},
+  "engines":{"node":">=20"},
+  "dependencies":{
+    "@socket.io/redis-adapter":"^8.3.0",
+    "cookie":"^1.0.2",
+    "express":"^5.1.0",
+    "express-rate-limit":"^7.5.0",
+    "helmet":"^8.1.0",
+    "pg":"^8.16.3",
+    "redis":"^4.7.0",
+    "socket.io":"^4.8.1",
+    "cors":"^2.8.5"
   }
 }
