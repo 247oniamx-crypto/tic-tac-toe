@@ -215,7 +215,7 @@ document.getElementById('inviteFriend').addEventListener('click',async()=>{
     await connectFriends();
     if(!onlineRoom)throw new Error('Create a room first');
     const friendCode=document.getElementById('friendCodeInput').value.trim();
-    if(!/^\\d{5}$/.test(friendCode))throw new Error('Enter your friend’s 5-digit ID');
+    if(!/^\d{5}$/.test(friendCode))throw new Error('Enter your friend’s 5-digit ID');
     await api('/api/invites',{method:'POST',body:JSON.stringify({friendCode,roomId:onlineRoom.id})});
     lobbyStatus('Invitation sent. It expires in 60 seconds.');
   }catch(error){lobbyStatus('Could not send invitation: '+error.message)}
@@ -240,7 +240,7 @@ document.getElementById('acceptInvite').addEventListener('click',()=>respondInvi
 document.getElementById('declineInvite').addEventListener('click',()=>respondInvite(false));
 document.getElementById('copyFriendCode').addEventListener('click',async()=>{
   const code=document.getElementById('myFriendCode').textContent;
-  if(!/^\\d{5}$/.test(code))return;
+  if(!/^\d{5}$/.test(code))return;
   try{await navigator.clipboard.writeText(code);lobbyStatus('Friend ID copied')}
   catch{lobbyStatus('Your Friend ID is '+code)}
 });
