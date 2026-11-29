@@ -119,7 +119,7 @@ async function connectFriends(){
 function applyOnlineRoom(state){
   onlineRoom=state;size=state.board_size;mode='friends';board=state.board;players=state.players.map(p=>p.mark);turnIndex=state.turn_index;over=state.status==='finished';
   boardEl.innerHTML='';boardEl.classList.toggle('three',size===4);boardEl.style.gridTemplateColumns='repeat('+size+',minmax(0,1fr))';boardEl.style.gap=size>4?'4px':'7px';
-  board.forEach((mark,i)=>{const cell=document.createElement('button');cell.type='button';cell.className='cell'+(mark==='O'?' o':'')+(mark&&mark!=='X'&&mark!=='O'?' third':'');cell.textContent=mark||'';cell.disabled=!!mark||over||String(state.players[state.turn_index]?.playerId)!==String(myOnlinePlayer?.id);cell.style.fontSize=size>4?'clamp(1rem,3vw,2rem)':'';cell.addEventListener('click',()=>play(i));boardEl.appendChild(cell)});
+  board.forEach((mark,i)=>{const cell=document.createElement('button');cell.type='button';cell.className='cell'+(mark==='O'?' o':'')+(mark&&mark!=='X'&&mark!=='O'?' third':'');cell.textContent=mark||'';cell.disabled=!!mark||over||state.status!=='playing'||String(state.players[state.turn_index]?.playerId)!==String(myOnlinePlayer?.id);cell.style.fontSize=size>4?'clamp(1rem,3vw,2rem)':'';cell.addEventListener('click',()=>play(i));boardEl.appendChild(cell)});
   const current=state.players[state.turn_index];statusText.textContent=state.status==='waiting'?'Waiting for friends…':state.status==='finished'?(state.winner_player_id?'Game finished':'Draw!'):(current?.playerId===myOnlinePlayer?.id?'Your turn':'Waiting for '+(current?.name||'friend'));
   turnTag.textContent=state.status.toUpperCase();document.getElementById('ruleHint').textContent=size+' in a row wins · Room '+state.room_code;
   lobbyStatus('Room '+state.room_code+' · '+state.players.length+'/'+state.player_limit+' players');document.getElementById('roomHostTools').hidden=String(state.host_player_id)!==String(myOnlinePlayer?.id);document.getElementById('beerSideToggle').textContent='Beer-side: '+(state.beer_side_mode?'ON':'OFF');
@@ -130,6 +130,7 @@ document.getElementById('inviteFriend').addEventListener('click',async()=>{try{i
 async function respondInvite(accept){if(!pendingInvite)return;try{const result=await api('/api/invites/'+pendingInvite.inviteId+'/respond',{method:'POST',body:JSON.stringify({accept})});document.getElementById('incomingInvite').hidden=true;pendingInvite=null;if(result.room)applyOnlineRoom(result.room);else lobbyStatus(accept?'Invitation accepted':'Invitation declined')}catch(e){lobbyStatus(e.message)}}
 document.getElementById('acceptInvite').addEventListener('click',()=>respondInvite(true));
 document.getElementById('declineInvite').addEventListener('click',()=>respondInvite(false));
+connectFriends();
 
 document.getElementById('copyFriendCode').addEventListener('click',()=>{const code=document.getElementById('myFriendCode').textContent;if(code&&code!=='Connecting…')navigator.clipboard?.writeText(code).then(()=>lobbyStatus('Friend ID copied'))});
 document.getElementById('sendCommentary').addEventListener('click',()=>{if(!onlineRoom||!onlineSocket)return;const input=document.getElementById('hostCommentary');onlineSocket.emit('commentary:send',{roomId:onlineRoom.id,message:input.value});input.value=''});
